@@ -37,11 +37,13 @@ public static class StaticFilesExtensions
         "/signin.html"
     };
 
-    private static readonly CacheControlHeaderValue _noCache = new CacheControlHeaderValue
+    // Short freshness window for HTML documents: repeat visits within the window
+    // skip the network round trip entirely, while new releases still propagate
+    // within a minute. Private because the SPA index is patched per-request.
+    private static readonly CacheControlHeaderValue _shortCache = new CacheControlHeaderValue
     {
-        NoCache = true,
-        NoStore = true,
-        MustRevalidate = true
+        Private = true,
+        MaxAge = TimeSpan.FromSeconds(60)
     };
 
     private static readonly CacheControlHeaderValue _allowCache = new CacheControlHeaderValue
@@ -161,6 +163,7 @@ public static class StaticFilesExtensions
                     // Serve the index file
                     context.Response.ContentType = "text/html";
                     context.Response.StatusCode = 200;
+                    context.Response.GetTypedHeaders().CacheControl = _shortCache;
                     var indexContent = spaConfig.FileContent;
 #if DEBUG
                     // In debug mode, we re-read the index file to ensure we have the latest content for debugging
@@ -241,7 +244,7 @@ public static class StaticFilesExtensions
                 var path = context.Context.Request.Path.Value ?? string.Empty;
                 headers.CacheControl =
                                 (path.EndsWith("/index.html") || _nonCachePaths.Contains(path))
-                                    ? _noCache
+                                    ? _shortCache
                                     : _allowCache;
             },
             ContentTypeProvider = fileTypeMappings

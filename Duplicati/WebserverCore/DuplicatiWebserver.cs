@@ -20,6 +20,7 @@
 // DEALINGS IN THE SOFTWARE.
 
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Security;
 using System.Security.Authentication;
@@ -39,6 +40,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Json;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -198,6 +200,31 @@ public class DuplicatiWebserver
             }
         });
 
+        // Compress text-based responses (static SPA assets, HTML, CSS, JS).
+        // JSON API responses are deliberately excluded so secret-bearing payloads
+        // are never compressed over TLS (BREACH/CRIME hardening).
+        builder.Services.AddResponseCompression(options =>
+        {
+            options.EnableForHttps = true;
+            options.Providers.Add<BrotliCompressionProvider>();
+            options.Providers.Add<GzipCompressionProvider>();
+            options.MimeTypes = new[]
+            {
+                "text/html",
+                "text/css",
+                "text/plain",
+                "text/xml",
+                "application/javascript",
+                "text/javascript",
+                "image/svg+xml",
+                "application/wasm",
+                "application/x-handlebars-template",
+                "text/x-component"
+            };
+        });
+        builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
+        builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
+
         builder.Services.Configure<JsonOptions>(opt =>
         {
             opt.SerializerOptions.PropertyNamingPolicy = null;
@@ -338,6 +365,8 @@ public class DuplicatiWebserver
 
         var app = builder.Build();
         HttpClientHelper.Configure(app.Services.GetRequiredService<IHttpClientFactory>());
+
+        app.UseResponseCompression();
 
         if (useCors)
             app.UseCors(CorsPolicyName);
